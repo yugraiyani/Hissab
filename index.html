@@ -70,7 +70,7 @@ button.x{min-width:40px;display:grid;place-items:center}
 <button id="fab" onclick="openSheet()" aria-label="Add transaction">＋ Add</button>
 <div id="scrim" onclick="closeSheet()"></div>
 <div id="sheet" role="dialog" aria-label="Add transaction"></div>
-<div id="toast"></div><div id="dscrim" onclick="askNo()"></div><div id="dlg" role="alertdialog" aria-label="Confirm"><b style="font-size:18px">Are you sure?</b><p id="dlgt" class="mut" style="margin:6px 0 16px"></p><div class="row"><button class="alt" style="flex:1" onclick="askNo()">Cancel</button><button style="flex:1;background:var(--red)" onclick="askYes()">Delete</button></div></div>
+<div id="toast"></div><div id="dscrim" onclick="askNo()"></div><div id="dlg" role="alertdialog" aria-label="Confirm"><b style="font-size:18px">Are you sure?</b><p id="dlgt" class="mut" style="margin:6px 0 16px"></p><div class="row"><button class="alt" style="flex:1" onclick="askNo()">Cancel</button><button id="dyes" style="flex:1;background:var(--red)" onclick="askYes()">Delete</button></div></div>
 <nav id="nav"></nav>
 <script>
 const K='hisaab-v1';
@@ -96,7 +96,7 @@ const byCat=m=>{const o={};S.tx.filter(t=>t.type==='exp'&&t.date.startsWith(m)).
 const PEN='<path d="M4 20h4L19 9l-4-4L4 16z"/>',BIN='<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>';
 const ACT=(e,d)=>(e?`<button class="x" aria-label="Edit" onclick="event.stopPropagation();${e}">${I(PEN)}</button>`:'')+`<button class="x" aria-label="Delete" onclick="event.stopPropagation();${d}">${I(BIN)}</button>`;
 let askFn=null;
-function ask(t,fn){askFn=fn;$('#dlgt').textContent=t;$('#dlg').classList.add('show');$('#dscrim').classList.add('show')}
+function ask(t,fn,lb){askFn=fn;$('#dyes').textContent=lb||'Delete';$('#dlgt').textContent=t;$('#dlg').classList.add('show');$('#dscrim').classList.add('show')}
 function askNo(){askFn=null;$('#dlg').classList.remove('show');$('#dscrim').classList.remove('show')}
 function askYes(){const f=askFn;askNo();f&&f()}
 function toast(t,undo){const e=$('#toast');e.innerHTML='<span>'+esc(t)+'</span>'+(undo?'<button>Undo</button>':'');if(undo)e.querySelector('button').onclick=()=>{undo();e.classList.remove('show')};e.classList.add('show');clearTimeout(tm);tm=setTimeout(()=>e.classList.remove('show'),4000)}
@@ -179,10 +179,25 @@ function delExp(id){const g=G();g.exps=g.exps.filter(e=>e.id!==id);save();render
 function pay(i){const g=G(),s=settle(bal(g))[i];if(s){g.pays.push({from:s.from,to:s.to,amt:s.amt});save();vib();render()}}
 function share(){const g=G(),st=settle(bal(g)),t=$('#sh');t.value='Settle up for '+g.name+':\n'+st.map(s=>s.from+' pays '+s.to+' '+inr(s.amt)).join('\n');t.style.display='block';t.focus();t.select()}
 
-function viewBackup(){return `<h1>Backup</h1><div class="card"><p>Your data lives only in this browser on this phone. If you clear browser data, it is gone. Copy a backup now and then, and keep it safe (a WhatsApp chat with yourself works well).</p><textarea id="bk" rows="7">${esc(JSON.stringify(S))}</textarea>
-  <div class="row"><button onclick="copyBk()" style="flex:1">Copy backup</button><button class="alt" onclick="restore()" style="flex:1">Restore</button></div><div class="mut" id="bkm" style="margin-top:8px">${msg}</div></div><p class="mut">To restore, paste an earlier backup into the box and tap Restore. This replaces what is on this phone now.</p>`}
+function viewBackup(){
+  const lb=S.lastBackup?Math.round((new Date(today())-new Date(S.lastBackup))/864e5):null;
+  let hp=false;try{hp=!!localStorage.getItem('hisaab-prev')}catch(e){}
+  return `<h1>Backup</h1><div class="card"><div class="mut">${lb===null?'No backup yet':'Last backup: '+(lb<=0?'today':lb+' days ago')+' ('+fd(S.lastBackup)+')'}</div>
+  <button onclick="backupNow()" style="width:100%;margin-top:10px">Back up now</button>
+  <p class="mut">Saves a file to your phone, usually in the Downloads folder.</p>
+  <button class="alt" onclick="$('#rf').click()" style="width:100%">Restore from file</button>
+  <input type="file" id="rf" accept=".json,application/json" hidden onchange="pickFile(this)">
+  ${hp?'<button class="alt" onclick="undoRestore()" style="width:100%;margin-top:8px">Undo last restore</button>':''}
+  <div class="mut" id="bkm" style="margin-top:8px">${msg}</div></div>
+  <h2>Copy and paste instead</h2><div class="card"><textarea id="bk" rows="5">${esc(JSON.stringify(S))}</textarea>
+  <div class="row"><button onclick="copyBk()" style="flex:1">Copy backup</button><button class="alt" onclick="restore()" style="flex:1">Restore</button></div></div>`}
+function backupNow(){S.lastBackup=today();save();const b=new Blob([JSON.stringify(S)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='hisaab-backup-'+fd(today())+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);vib();msg='Backup saved. Look for it in your Downloads folder.';render();toast('Backup saved')}
+function pickFile(el){const f=el.files[0];el.value='';if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!Array.isArray(d.tx)||!Array.isArray(d.groups))throw 0;ask('Replace your current data with this backup?',()=>applyRestore(d),'Replace')}catch(e){msg='That file is not a valid Hisaab backup.';render()}};r.readAsText(f)}
+function keepPrev(){try{localStorage.setItem('hisaab-prev',JSON.stringify(S))}catch(e){}}
+function applyRestore(d){keepPrev();S={tx:d.tx,groups:d.groups,bm:d.bm,lastBackup:d.lastBackup};save();vib();msg='Restored.';render()}
+function undoRestore(){try{S=JSON.parse(localStorage.getItem('hisaab-prev'));save();localStorage.removeItem('hisaab-prev');msg='Your previous data is back.';render()}catch(e){msg='Nothing to undo.';render()}}
 function copyBk(){const t=$('#bk');t.select();let ok=false;try{ok=document.execCommand('copy')}catch(e){}$('#bkm').textContent=ok?'Copied.':'Text selected. Press and hold, then tap Copy.'}
-function restore(){try{const d=JSON.parse($('#bk').value);if(!Array.isArray(d.tx)||!Array.isArray(d.groups))throw 0;S={tx:d.tx,groups:d.groups};save();msg='Restored.';render()}catch(e){$('#bkm').textContent='That text is not a valid backup.'}}
+function restore(){try{const d=JSON.parse($('#bk').value);if(!Array.isArray(d.tx)||!Array.isArray(d.groups))throw 0;ask('Replace your current data with this backup?',()=>applyRestore(d),'Replace')}catch(e){$('#bkm').textContent='That text is not a valid backup.'}}
 
 function go(k){tab=k;gid=null;xid=null;sheet=false;msg='';if(location.hash)history.replaceState(null,'',location.pathname+location.search);render();scrollTo(0,0)}
 function render(){
